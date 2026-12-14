@@ -30,17 +30,8 @@ button:disabled{opacity:.5;cursor:wait}
 #message{text-align:center;color:#e2b45e;margin:15px}
 footer{text-align:center;color:#697487;font-size:11px;padding:30px}
 [hidden]{display:none!important}
-
-.modal-overlay{
-position:fixed;inset:0;background:rgba(0,0,0,.78);
-display:flex;align-items:center;justify-content:center;
-padding:15px;z-index:1000
-}
-.modal{
-width:100%;max-width:380px;background:#1b2230;
-border:1px solid #a77b32;border-radius:14px;
-padding:22px;box-shadow:0 15px 50px rgba(0,0,0,.6)
-}
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:15px;z-index:1000}
+.modal{width:100%;max-width:380px;background:#1b2230;border:1px solid #a77b32;border-radius:14px;padding:22px;box-shadow:0 15px 50px rgba(0,0,0,.6)}
 .modal h2{color:#e2b45e;text-align:center;margin:0 0 20px}
 .modal-actions{display:flex;gap:10px;margin-top:15px}
 .modal-actions button{flex:1}
@@ -54,7 +45,7 @@ padding:22px;box-shadow:0 15px 50px rgba(0,0,0,.6)
 
 <header>
 <h1>MU ONLINE</h1>
-<p>BOSS RESPAWN TRACKER</p>
+<p>BOSS RESPAWN TRACKER · GMT+3</p>
 </header>
 
 <main>
@@ -70,7 +61,6 @@ padding:22px;box-shadow:0 15px 50px rgba(0,0,0,.6)
 <div class="modal-overlay" id="addBossForm" hidden>
 <div class="modal">
 <h2>ADD NEW BOSS</h2>
-
 <label>BOSS NAME</label>
 <input id="newBossName" placeholder="Enter boss name" maxlength="60">
 
@@ -96,7 +86,7 @@ padding:22px;box-shadow:0 15px 50px rgba(0,0,0,.6)
 <div id="bosses"></div>
 </main>
 
-<footer>MU ONLINE BOSS TRACKER</footer>
+<footer>MU ONLINE BOSS TRACKER · GMT+3 · 24H</footer>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -125,6 +115,45 @@ const defaults=[
 ];
 
 let bossData=[];
+
+const GMT3="Etc/GMT-3";
+
+function nowGMT3Parts(){
+const parts=new Intl.DateTimeFormat("en-GB",{
+timeZone:GMT3,
+hour:"2-digit",
+minute:"2-digit",
+second:"2-digit",
+hourCycle:"h23"
+}).formatToParts(new Date());
+
+const get=k=>Number(parts.find(p=>p.type===k).value);
+return {hour:get("hour"),minute:get("minute"),second:get("second")};
+}
+
+function parseGMT3Time(value){
+if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(value))return null;
+
+const [hour,minute]=value.split(":").map(Number);
+const now=Date.now();
+const current=nowGMT3Parts();
+
+const todayGMT3=new Date(now+3*3600000);
+const year=todayGMT3.getUTCFullYear();
+const month=todayGMT3.getUTCMonth();
+const day=todayGMT3.getUTCDate();
+
+const targetAsUTC=Date.UTC(year,month,day,hour,minute)-3*3600000;
+const currentAsUTC=Date.UTC(year,month,day,current.hour,current.minute,current.second)-3*3600000;
+
+let result=targetAsUTC;
+
+if(result>now){
+result-=86400000;
+}
+
+return result;
+}
 
 function showMessage(msg){
 document.getElementById("message").textContent=msg;
@@ -168,6 +197,7 @@ const root=document.getElementById("bosses");
 root.innerHTML=bossData.map(b=>{
 const next=(Number(b.lastKillAt)||Date.now())+Number(b.hours)*3600000;
 const total=Math.round(Number(b.hours)*60);
+
 return `
 <section class="card">
 <h2>${escapeHtml(b.name)}</h2>
@@ -177,8 +207,8 @@ return `
 
 <button class="kill" data-kill="${escapeHtml(b.id)}">KILL – START TIMER</button>
 
-<label>Manual kill date & time</label>
-<input type="datetime-local" id="manual-${escapeHtml(b.id)}">
+<label>Manual kill time (GMT+3 · 24H)</label>
+<input type="time" id="manual-${escapeHtml(b.id)}" step="60">
 <button class="manual" data-manual="${escapeHtml(b.id)}">SET MANUAL TIME</button>
 
 <label>Change respawn time</label>
@@ -192,6 +222,7 @@ return `
 <input type="number" min="0" max="59" id="minutes-${escapeHtml(b.id)}" value="${total%60}">
 </div>
 </div>
+
 <button class="save" data-save="${escapeHtml(b.id)}">SAVE RESPAWN TIME</button>
 <button class="delete" data-delete="${escapeHtml(b.id)}">DELETE BOSS</button>
 </section>`;
@@ -285,9 +316,13 @@ lastKillAt:Date.now()
 if(manual){
 const id=manual.dataset.manual;
 const value=document.getElementById("manual-"+id).value;
-if(!value){alert("Choose a date and time first.");return;}
+if(!value){alert("Choose a time first.");return;}
+
+const timestamp=parseGMT3Time(value);
+if(timestamp===null){alert("Invalid time. Use 24-hour format.");return;}
+
 await db.collection("bosses").doc(id).update({
-lastKillAt:new Date(value).getTime()
+lastKillAt:timestamp
 });
 }
 
@@ -302,10 +337,12 @@ alert("Enter valid hours.");return;
 if(!Number.isInteger(minutes)||minutes<0||minutes>59){
 alert("Enter valid minutes.");return;
 }
+
 const total=hours*60+minutes;
 if(total<=0||total>720*60){
 alert("Respawn time must be between 1 minute and 720 hours.");return;
 }
+
 await db.collection("bosses").doc(id).update({
 hours:total/60
 });
