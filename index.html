@@ -154,7 +154,61 @@ function render(){
   }).join("");
   tick();
 }
+document.getElementById("addBossBtn").addEventListener("click",()=>{
+  document.getElementById("addBossForm").hidden=false;
+});
 
+document.getElementById("cancelAddBoss").addEventListener("click",()=>{
+  document.getElementById("addBossForm").hidden=true;
+});
+
+document.getElementById("confirmAddBoss").addEventListener("click",async()=>{
+  const btn=document.getElementById("confirmAddBoss");
+  const name=document.getElementById("newBossName").value.trim();
+  const hours=Number(document.getElementById("newBossHours").value);
+  const manualTime=document.getElementById("newBossTime").value;
+
+  if(!name){
+    alert("Enter boss name!");
+    return;
+  }
+
+  if(!Number.isInteger(hours)||hours<1||hours>720){
+    alert("Respawn must be between 1 and 720 hours.");
+    return;
+  }
+
+  const lastKillAt=manualTime
+    ? new Date(manualTime).getTime()
+    : Date.now();
+
+  if(!Number.isFinite(lastKillAt)){
+    alert("Invalid date!");
+    return;
+  }
+
+  btn.disabled=true;
+
+  try{
+    await db.collection("bosses").add({
+      name:name,
+      hours:hours,
+      lastKillAt:lastKillAt
+    });
+
+    document.getElementById("newBossName").value="";
+    document.getElementById("newBossHours").value=16;
+    document.getElementById("newBossTime").value="";
+    document.getElementById("addBossForm").hidden=true;
+
+    showMessage("Boss added successfully!");
+  }catch(err){
+    alert("Error adding boss: "+err.message);
+  }finally{
+    btn.disabled=false;
+  }
+});
+  
 function tick(){
   document.querySelectorAll("[data-next]").forEach(el=>{
     const remaining=Number(el.dataset.next)-Date.now();
