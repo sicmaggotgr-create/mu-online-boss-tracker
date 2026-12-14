@@ -5,7 +5,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MU Online Boss Tracker</title>
-
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#10131b;color:#eee;font-family:Arial,sans-serif}
@@ -26,57 +25,31 @@ button{border:0;border-radius:7px;padding:11px 14px;cursor:pointer;font-weight:b
 .kill{background:#a77b32;color:#17120a;width:100%;margin-top:13px}
 .manual{background:#39465b;color:white;width:100%;margin-top:8px}
 .save{background:#286d50;color:white;width:100%;margin-top:8px}
+.delete{background:#922f37;color:white;width:100%;margin-top:8px}
 button:disabled{opacity:.5;cursor:wait}
 #message{text-align:center;color:#e2b45e;margin:15px}
 footer{text-align:center;color:#697487;font-size:11px;padding:30px}
-
-/* ADD BOSS POPUP */
 [hidden]{display:none!important}
+
 .modal-overlay{
-  position:fixed;
-  inset:0;
-  background:rgba(0,0,0,.78);
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  padding:15px;
-  z-index:1000;
+position:fixed;inset:0;background:rgba(0,0,0,.78);
+display:flex;align-items:center;justify-content:center;
+padding:15px;z-index:1000
 }
 .modal{
-  width:100%;
-  max-width:380px;
-  background:#1b2230;
-  border:1px solid #a77b32;
-  border-radius:14px;
-  padding:22px;
-  box-shadow:0 15px 50px rgba(0,0,0,.6);
+width:100%;max-width:380px;background:#1b2230;
+border:1px solid #a77b32;border-radius:14px;
+padding:22px;box-shadow:0 15px 50px rgba(0,0,0,.6)
 }
-.modal h2{
-  color:#e2b45e;
-  text-align:center;
-  margin:0 0 20px;
-}
-.modal-actions{
-  display:flex;
-  gap:10px;
-  margin-top:15px;
-}
+.modal h2{color:#e2b45e;text-align:center;margin:0 0 20px}
+.modal-actions{display:flex;gap:10px;margin-top:15px}
 .modal-actions button{flex:1}
 .modal-cancel{background:#39465b;color:white}
 .modal-add{background:#a77b32;color:#17120a}
-.time-fields{
-  display:grid;
-  grid-template-columns:1fr 1fr;
-  gap:12px;
-}
-.add-main{
-  max-width:250px;
-  display:block;
-  margin:20px auto;
-}
+.time-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.add-main{max-width:250px;display:block;margin:20px auto}
 </style>
 </head>
-
 <body>
 
 <header>
@@ -85,7 +58,6 @@ footer{text-align:center;color:#697487;font-size:11px;padding:30px}
 </header>
 
 <main>
-
 <div class="top">
 <h3>SERVER BOSS TIMERS</h3>
 <span class="status" id="status">CONNECTING...</span>
@@ -93,41 +65,35 @@ footer{text-align:center;color:#697487;font-size:11px;padding:30px}
 
 <div id="message">Connecting to server...</div>
 
-<button id="addBossBtn" class="kill add-main">
-+ ADD NEW BOSS
-</button>
+<button id="addBossBtn" class="kill add-main">+ ADD NEW BOSS</button>
 
-<!-- ADD BOSS POPUP -->
 <div class="modal-overlay" id="addBossForm" hidden>
-  <div class="modal">
-    <h2>ADD NEW BOSS</h2>
+<div class="modal">
+<h2>ADD NEW BOSS</h2>
 
-    <label> BOSS NAME </label>
-    <input id="newBossName" placeholder="Enter boss name" maxlength="60">
+<label>BOSS NAME</label>
+<input id="newBossName" placeholder="Enter boss name" maxlength="60">
 
-    <label> RESPAWN TIME </label>
+<label>RESPAWN TIME</label>
+<div class="time-fields">
+<div>
+<label>Hours</label>
+<input id="newBossHours" type="number" min="0" max="720" value="16">
+</div>
+<div>
+<label>Minutes</label>
+<input id="newBossMinutes" type="number" min="0" max="59" value="0">
+</div>
+</div>
 
-    <div class="time-fields">
-      <div>
-        <label>Hours</label>
-        <input id="newBossHours" type="number" min="1" max="720" value="16">
-      </div>
-
-      <div>
-        <label>Minutes</label>
-        <input id="newBossMinutes" type="number" min="0" max="59" value="0">
-      </div>
-    </div>
-
-    <div class="modal-actions">
-      <button id="cancelAddBoss" class="modal-cancel">CANCEL</button>
-      <button id="confirmAddBoss" class="modal-add">ADD BOSS</button>
-    </div>
-  </div>
+<div class="modal-actions">
+<button id="cancelAddBoss" class="modal-cancel">CANCEL</button>
+<button id="confirmAddBoss" class="modal-add">ADD BOSS</button>
+</div>
+</div>
 </div>
 
 <div id="bosses"></div>
-
 </main>
 
 <footer>MU ONLINE BOSS TRACKER</footer>
@@ -138,313 +104,237 @@ footer{text-align:center;color:#697487;font-size:11px;padding:30px}
 
 <script>
 const firebaseConfig = {
-  apiKey: "AIzaSyC5jtgKfKv2Q3BdxfHhF58i3P7WjXaQ348",
-  authDomain: "mu-online-boss-kill-counter.firebaseapp.com",
-  projectId: "mu-online-boss-kill-counter",
-  storageBucket: "mu-online-boss-kill-counter.firebasestorage.app",
-  messagingSenderId: "991214597579",
-  appId: "1:991214597579:web:a6cac1f6eefe35cfc5324e"
+apiKey:"AIzaSyC5jtgKfKv2Q3BdxfHhF58i3P7WjXaQ348",
+authDomain:"mu-online-boss-kill-counter.firebaseapp.com",
+projectId:"mu-online-boss-kill-counter",
+storageBucket:"mu-online-boss-kill-counter.firebasestorage.app",
+messagingSenderId:"991214597579",
+appId:"1:991214597579:web:a6cac1f6eefe35cfc5324e"
 };
 
 firebase.initializeApp(firebaseConfig);
+const auth=firebase.auth();
+const db=firebase.firestore();
 
-const auth = firebase.auth();
-const db = firebase.firestore();
-
-const defaults = [
-  {id:"kundun",name:"Kundun",hours:16},
-  {id:"selupan",name:"Selupan",hours:12},
-  {id:"medusa",name:"Medusa",hours:8},
-  {id:"nightmare",name:"Nightmare",hours:8},
-  {id:"erohim",name:"Erohim",hours:6}
+const defaults=[
+{id:"kundun",name:"Kundun",hours:16},
+{id:"selupan",name:"Selupan",hours:12},
+{id:"medusa",name:"Medusa",hours:8},
+{id:"nightmare",name:"Nightmare",hours:8},
+{id:"erohim",name:"Erohim",hours:6}
 ];
 
-let bossData = [];
+let bossData=[];
 
 function showMessage(msg){
-  document.getElementById("message").textContent=msg;
+document.getElementById("message").textContent=msg;
 }
 
 function escapeHtml(s){
-  return String(s).replace(/[&<>"']/g,c=>({
-    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
-  })[c]);
+return String(s).replace(/[&<>"']/g,c=>({
+"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+})[c]);
 }
 
 async function seedBosses(){
-  const snap=await db.collection("bosses").get();
-  if(!snap.empty)return;
-
-  const batch=db.batch();
-  const now=Date.now();
-
-  defaults.forEach(b=>{
-    batch.set(db.collection("bosses").doc(b.id),{
-      name:b.name,
-      hours:b.hours,
-      lastKillAt:now
-    });
-  });
-
-  await batch.commit();
+const snap=await db.collection("bosses").get();
+if(!snap.empty)return;
+const batch=db.batch();
+const now=Date.now();
+defaults.forEach(b=>{
+batch.set(db.collection("bosses").doc(b.id),{
+name:b.name,hours:b.hours,lastKillAt:now
+});
+});
+await batch.commit();
 }
 
 function formatTime(ms){
-  if(ms<=0)return "00:00:00";
-
-  const sec=Math.floor(ms/1000);
-  const h=Math.floor(sec/3600);
-  const m=Math.floor((sec%3600)/60);
-  const s=sec%60;
-
-  return [h,m,s].map(x=>String(x).padStart(2,"0")).join(":");
+if(ms<=0)return "00:00:00";
+const sec=Math.floor(ms/1000);
+const h=Math.floor(sec/3600);
+const m=Math.floor((sec%3600)/60);
+const s=sec%60;
+return [h,m,s].map(x=>String(x).padStart(2,"0")).join(":");
 }
 
 function durationLabel(hours){
-  const total=Math.round(Number(hours)*60);
-  const h=Math.floor(total/60);
-  const m=total%60;
-  return `${h}h ${m}m`;
+const total=Math.round(Number(hours)*60);
+return Math.floor(total/60)+"h "+total%60+"m";
 }
 
 function render(){
-  const root=document.getElementById("bosses");
+const root=document.getElementById("bosses");
+root.innerHTML=bossData.map(b=>{
+const next=(Number(b.lastKillAt)||Date.now())+Number(b.hours)*3600000;
+const total=Math.round(Number(b.hours)*60);
+return `
+<section class="card">
+<h2>${escapeHtml(b.name)}</h2>
+<div class="small">NEXT RESPAWN</div>
+<div class="timer" data-next="${next}">--:--:--</div>
+<div class="small">Respawn duration: ${durationLabel(b.hours)}</div>
 
-  root.innerHTML=bossData.map(b=>{
-    const next=(Number(b.lastKillAt)||Date.now())+
-      Number(b.hours)*3600000;
+<button class="kill" data-kill="${escapeHtml(b.id)}">KILL – START TIMER</button>
 
-    const totalMinutes=Math.round(Number(b.hours)*60);
-    const inputHours=Math.floor(totalMinutes/60);
-    const inputMinutes=totalMinutes%60;
+<label>Manual kill date & time</label>
+<input type="datetime-local" id="manual-${escapeHtml(b.id)}">
+<button class="manual" data-manual="${escapeHtml(b.id)}">SET MANUAL TIME</button>
 
-    return `
-    <section class="card">
-      <h2>${escapeHtml(b.name)}</h2>
-
-      <div class="small">NEXT RESPAWN</div>
-      <div class="timer" data-next="${next}">--:--:--</div>
-
-      <div class="small">
-        Respawn duration: ${durationLabel(b.hours)}
-      </div>
-
-      <button class="kill" data-kill="${escapeHtml(b.id)}">
-        KILL – START TIMER
-      </button>
-
-      <label>Manual kill date & time</label>
-      <input type="datetime-local"
-        id="manual-${escapeHtml(b.id)}">
-
-      <button class="manual" data-manual="${escapeHtml(b.id)}">
-        SET MANUAL TIME
-      </button>
-
-      <label>Change respawn time</label>
-
-      <div class="time-fields">
-        <div>
-          <label>Hours</label>
-          <input type="number" min="1" max="720"
-            id="hours-${escapeHtml(b.id)}"
-            value="${inputHours}">
-        </div>
-
-        <div>
-          <label>Minutes</label>
-          <input type="number" min="0" max="59"
-            id="minutes-${escapeHtml(b.id)}"
-            value="${inputMinutes}">
-        </div>
-      </div>
-
-      <button class="save" data-save="${escapeHtml(b.id)}">
-        SAVE RESPAWN TIME
-      </button>
-    </section>`;
-  }).join("");
-
-  tick();
+<label>Change respawn time</label>
+<div class="time-fields">
+<div>
+<label>Hours</label>
+<input type="number" min="0" max="720" id="hours-${escapeHtml(b.id)}" value="${Math.floor(total/60)}">
+</div>
+<div>
+<label>Minutes</label>
+<input type="number" min="0" max="59" id="minutes-${escapeHtml(b.id)}" value="${total%60}">
+</div>
+</div>
+<button class="save" data-save="${escapeHtml(b.id)}">SAVE RESPAWN TIME</button>
+<button class="delete" data-delete="${escapeHtml(b.id)}">DELETE BOSS</button>
+</section>`;
+}).join("");
+tick();
 }
-
-/* POPUP CONTROLS */
 
 const addForm=document.getElementById("addBossForm");
 
 document.getElementById("addBossBtn").addEventListener("click",()=>{
-  addForm.hidden=false;
-  document.getElementById("newBossName").focus();
+addForm.hidden=false;
+document.getElementById("newBossName").focus();
 });
 
 document.getElementById("cancelAddBoss").addEventListener("click",()=>{
-  addForm.hidden=true;
+addForm.hidden=true;
 });
 
 addForm.addEventListener("click",e=>{
-  if(e.target===addForm){
-    addForm.hidden=true;
-  }
+if(e.target===addForm)addForm.hidden=true;
 });
-
-/* ADD NEW BOSS */
 
 document.getElementById("confirmAddBoss").addEventListener("click",async()=>{
-  const btn=document.getElementById("confirmAddBoss");
+const btn=document.getElementById("confirmAddBoss");
+const name=document.getElementById("newBossName").value.trim();
+const hours=Number(document.getElementById("newBossHours").value);
+const minutes=Number(document.getElementById("newBossMinutes").value);
 
-  const name=document.getElementById("newBossName").value.trim();
-  const hours=Number(document.getElementById("newBossHours").value);
-  const minutes=Number(document.getElementById("newBossMinutes").value);
-
-  if(!name){
-    alert("Enter boss name!");
-    return;
-  }
-
-  if(!Number.isInteger(hours)||hours<1||hours>720){
-    alert("Hours must be between 1 and 720.");
-    return;
-  }
-
-  if(!Number.isInteger(minutes)||minutes<0||minutes>59){
-    alert("Minutes must be between 0 and 59.");
-    return;
-  }
-
-  const totalMinutes=hours*60+minutes;
-
-  if(totalMinutes>720*60){
-    alert("Maximum respawn time is 720 hours.");
-    return;
-  }
-
-  btn.disabled=true;
-
-  try{
-    await db.collection("bosses").add({
-      name:name,
-      hours:totalMinutes/60,
-      lastKillAt:Date.now()
-    });
-
-    document.getElementById("newBossName").value="";
-    document.getElementById("newBossHours").value=16;
-    document.getElementById("newBossMinutes").value=0;
-
-    addForm.hidden=true;
-    showMessage("Boss added successfully!");
-
-  }catch(err){
-    alert("Error adding boss: "+err.message);
-  }finally{
-    btn.disabled=false;
-  }
-});
-
-/* COUNTDOWN */
-
-function tick(){
-  document.querySelectorAll("[data-next]").forEach(el=>{
-    const remaining=Number(el.dataset.next)-Date.now();
-
-    el.textContent=remaining<=0?"BOSS READY":formatTime(remaining);
-
-    el.style.color=remaining<=0?"#e2b45e":"#6bdd9c";
-  });
+if(!name){alert("Enter boss name!");return;}
+if(!Number.isInteger(hours)||hours<0||hours>720){
+alert("Enter valid hours.");return;
+}
+if(!Number.isInteger(minutes)||minutes<0||minutes>59){
+alert("Enter valid minutes.");return;
+}
+if(hours*60+minutes<=0||hours*60+minutes>720*60){
+alert("Respawn time must be between 1 minute and 720 hours.");return;
 }
 
-/* BOSS ACTIONS */
-
-document.addEventListener("click",async e=>{
-  const kill=e.target.closest("[data-kill]");
-  const manual=e.target.closest("[data-manual]");
-  const save=e.target.closest("[data-save]");
-
-  try{
-    if(kill){
-      kill.disabled=true;
-
-      await db.collection("bosses").doc(kill.dataset.kill).update({
-        lastKillAt:Date.now()
-      });
-    }
-
-    if(manual){
-      const id=manual.dataset.manual;
-      const value=document.getElementById("manual-"+id).value;
-
-      if(!value){
-        alert("Choose a date and time first.");
-        return;
-      }
-
-      await db.collection("bosses").doc(id).update({
-        lastKillAt:new Date(value).getTime()
-      });
-    }
-
-    if(save){
-      const id=save.dataset.save;
-
-      const hours=Number(document.getElementById("hours-"+id).value);
-      const minutes=Number(document.getElementById("minutes-"+id).value);
-
-      if(!Number.isInteger(hours)||hours<1||hours>720){
-        alert("Hours must be between 1 and 720.");
-        return;
-      }
-
-      if(!Number.isInteger(minutes)||minutes<0||minutes>59){
-        alert("Minutes must be between 0 and 59.");
-        return;
-      }
-
-      const totalMinutes=hours*60+minutes;
-
-      if(totalMinutes>720*60){
-        alert("Maximum respawn time is 720 hours.");
-        return;
-      }
-
-      await db.collection("bosses").doc(id).update({
-        hours:totalMinutes/60
-      });
-    }
-
-  }catch(err){
-    alert("Could not save: "+err.message);
-  }finally{
-    if(kill)kill.disabled=false;
-  }
+btn.disabled=true;
+try{
+await db.collection("bosses").add({
+name:name,
+hours:(hours*60+minutes)/60,
+lastKillAt:Date.now()
+});
+document.getElementById("newBossName").value="";
+document.getElementById("newBossHours").value=16;
+document.getElementById("newBossMinutes").value=0;
+addForm.hidden=true;
+showMessage("Boss added successfully!");
+}catch(err){
+alert("Error adding boss: "+err.message);
+}finally{
+btn.disabled=false;
+}
 });
 
-/* FIREBASE CONNECTION */
+function tick(){
+document.querySelectorAll("[data-next]").forEach(el=>{
+const remaining=Number(el.dataset.next)-Date.now();
+el.textContent=remaining<=0?"BOSS READY":formatTime(remaining);
+el.style.color=remaining<=0?"#e2b45e":"#6bdd9c";
+});
+}
+
+document.addEventListener("click",async e=>{
+const kill=e.target.closest("[data-kill]");
+const manual=e.target.closest("[data-manual]");
+const save=e.target.closest("[data-save]");
+const del=e.target.closest("[data-delete]");
+
+try{
+if(del){
+const id=del.dataset.delete;
+const boss=bossData.find(b=>b.id===id);
+if(!boss)return;
+if(!confirm("Are you sure you want to delete "+boss.name+"?"))return;
+del.disabled=true;
+await db.collection("bosses").doc(id).delete();
+return;
+}
+
+if(kill){
+kill.disabled=true;
+await db.collection("bosses").doc(kill.dataset.kill).update({
+lastKillAt:Date.now()
+});
+}
+
+if(manual){
+const id=manual.dataset.manual;
+const value=document.getElementById("manual-"+id).value;
+if(!value){alert("Choose a date and time first.");return;}
+await db.collection("bosses").doc(id).update({
+lastKillAt:new Date(value).getTime()
+});
+}
+
+if(save){
+const id=save.dataset.save;
+const hours=Number(document.getElementById("hours-"+id).value);
+const minutes=Number(document.getElementById("minutes-"+id).value);
+
+if(!Number.isInteger(hours)||hours<0||hours>720){
+alert("Enter valid hours.");return;
+}
+if(!Number.isInteger(minutes)||minutes<0||minutes>59){
+alert("Enter valid minutes.");return;
+}
+const total=hours*60+minutes;
+if(total<=0||total>720*60){
+alert("Respawn time must be between 1 minute and 720 hours.");return;
+}
+await db.collection("bosses").doc(id).update({
+hours:total/60
+});
+}
+
+}catch(err){
+alert("Could not save: "+err.message);
+}finally{
+if(kill)kill.disabled=false;
+if(del)del.disabled=false;
+}
+});
 
 auth.signInAnonymously().then(async()=>{
-  await seedBosses();
+await seedBosses();
+document.getElementById("status").textContent="● LIVE";
+showMessage("");
 
-  document.getElementById("status").textContent="● LIVE";
-  showMessage("");
-
-  db.collection("bosses").onSnapshot(snapshot=>{
-    bossData=snapshot.docs.map(d=>({
-      id:d.id,
-      ...d.data()
-    }));
-
-    render();
-
-  },err=>{
-    showMessage("Database error: "+err.message);
-  });
+db.collection("bosses").onSnapshot(snapshot=>{
+bossData=snapshot.docs.map(d=>({id:d.id,...d.data()}));
+render();
+},err=>showMessage("Database error: "+err.message));
 
 }).catch(err=>{
-  document.getElementById("status").textContent="OFFLINE";
-  showMessage("Login error: "+err.message);
+document.getElementById("status").textContent="OFFLINE";
+showMessage("Login error: "+err.message);
 });
 
 setInterval(tick,1000);
-
 </script>
 </body>
 </html>
