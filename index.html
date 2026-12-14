@@ -208,7 +208,13 @@ return `
 <button class="kill" data-kill="${escapeHtml(b.id)}">KILL – START TIMER</button>
 
 <label>Manual kill time (GMT+3 · 24H)</label>
-<input type="time" id="manual-${escapeHtml(b.id)}" step="60">
+<input
+  type="text"
+  id="manual-${escapeHtml(b.id)}"
+  placeholder="18:30"
+  maxlength="5"
+  pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
+>
 <button class="manual" data-manual="${escapeHtml(b.id)}">SET MANUAL TIME</button>
 
 <label>Change respawn time</label>
