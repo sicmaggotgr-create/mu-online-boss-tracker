@@ -30,18 +30,23 @@ jobs:
       - name: Install Firebase Admin
         run: npm install --no-save --no-package-lock firebase-admin
 
-      - name: Process Ready Bosses
+      - name: Process and Verify Bosses
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           node <<'NODE'
-          const { initializeApp, cert, deleteApp } =
-            require("firebase-admin/app");
+          const {
+            initializeApp,
+            cert,
+            deleteApp
+          } = require("firebase-admin/app");
 
-          const { getFirestore } =
-            require("firebase-admin/firestore");
+          const {
+            getFirestore
+          } = require("firebase-admin/firestore");
 
           const READY_MS = 5 * 60 * 1000;
+          const HOUR_MS = 60 * 60 * 1000;
 
           async function main() {
             const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
@@ -65,106 +70,146 @@ jobs:
 
             try {
               const db = getFirestore(app);
-              const snapshot = await db.collection("bosses").get();
+              const collection = db.collection("bosses");
 
-              console.log("Total bosses:", snapshot.size);
+              const snapshot = await collection.get();
 
               let processed = 0;
               let skipped = 0;
               let invalid = 0;
+              let verified = 0;
+
+              console.log("Total bosses:", snapshot.size);
 
               for (const doc of snapshot.docs) {
+                const ref = collection.doc(doc.id);
                 const boss = doc.data();
+                const name = boss.name || doc.id;
 
-                const lastKillAt = Number(boss.lastKillAt);
-                const hours = Number(boss.hours);
+                try {
+                  const result = await db.runTransaction(
+                    async transaction => {
+                      const fresh = await transaction.get(ref);
 
-                if (
-                  !Number.isFinite(lastKillAt) ||
-                  !Number.isFinite(hours) ||
-                  hours <= 0
-                ) {
-                  invalid++;
-                  console.log("INVALID:", boss.name || doc.id);
-                  continue;
-                }
+                      if (!fresh.exists) {
+                        return { status: "DELETED" };
+                      }
 
-                const readyAt =
-                  lastKillAt + hours * 3600000;
+                      const current = fresh.data();
 
-                const autoKillAt =
-                  readyAt + READY_MS;
+                      const lastKillAt = Number(
+                        current.lastKillAt
+                      );
 
-                if (Date.now() < autoKillAt) {
-                  continue;
-                }
+                      const hours = Number(current.hours);
 
-                const ref = db.collection("bosses").doc(doc.id);
+                      if (
+                        !Number.isFinite(lastKillAt) ||
+                        !Number.isFinite(hours) ||
+                        lastKillAt <= 0 ||
+                        hours <= 0
+                      ) {
+                        return { status: "INVALID" };
+                      }
 
-                const wasKilled = await db.runTransaction(
-                  async transaction => {
-                    const fresh = await transaction.get(ref);
+                      const readyAt =
+                        lastKillAt + hours * HOUR_MS;
 
-                    if (!fresh.exists) return false;
+                      const autoKillAt =
+                        readyAt + READY_MS;
 
-                    const current = fresh.data();
+                      const now = Date.now();
 
-                    const currentLastKill =
-                      Number(current.lastKillAt);
+                      if (now < autoKillAt) {
+                        return {
+                          status: "NOT_READY",
+                          remaining: autoKillAt - now
+                        };
+                      }
 
-                    const currentHours =
-                      Number(current.hours);
+                      // Keep the original schedule independent
+                      // for each boss.
+                      transaction.update(ref, {
+                        lastKillAt: autoKillAt
+                      });
 
-                    if (
-                      !Number.isFinite(currentLastKill) ||
-                      !Number.isFinite(currentHours) ||
-                      currentHours <= 0
-                    ) {
-                      return false;
+                      return {
+                        status: "UPDATED",
+                        expected: autoKillAt
+                      };
                     }
+                  );
 
-                    const currentReadyAt =
-                      currentLastKill +
-                      currentHours * 3600000;
-
-                    const currentAutoKillAt =
-                      currentReadyAt + READY_MS;
-
-                    if (Date.now() < currentAutoKillAt) {
-                      return false;
-                    }
-
-                    // Preserve each boss's independent timer.
-                    // Do not use Date.now() here.
-                    transaction.update(ref, {
-                      lastKillAt: currentAutoKillAt
-                    });
-
-                    return true;
+                  if (result.status === "INVALID") {
+                    invalid++;
+                    console.log("INVALID:", name);
+                    continue;
                   }
-                );
 
-                if (wasKilled) {
+                  if (result.status !== "UPDATED") {
+                    skipped++;
+                    console.log(
+                      "SKIPPED:",
+                      name,
+                      result.status
+                    );
+                    continue;
+                  }
+
+                  // Verify the actual Firestore value.
+                  const confirmation = await ref.get();
+
+                  if (!confirmation.exists) {
+                    throw new Error(
+                      "Boss disappeared after update"
+                    );
+                  }
+
+                  const saved = Number(
+                    confirmation.data().lastKillAt
+                  );
+
+                  if (saved !== result.expected) {
+                    throw new Error(
+                      `Verification failed. Expected ${result.expected}, got ${saved}`
+                    );
+                  }
+
                   processed++;
+                  verified++;
+
                   console.log(
-                    "AUTO KILL SUCCESS:",
-                    boss.name || doc.id
+                    "AUTO KILL VERIFIED:",
+                    name,
+                    "| lastKillAt:",
+                    saved
                   );
-                } else {
-                  skipped++;
-                  console.log(
-                    "SKIPPED - Timer changed:",
-                    boss.name || doc.id
+
+                } catch (error) {
+                  console.error(
+                    "BOSS ERROR:",
+                    name,
+                    error.message
                   );
+
+                  throw error;
                 }
               }
 
               console.log("--------------------------------");
               console.log("Total bosses:", snapshot.size);
               console.log("Auto Kills:", processed);
+              console.log("Verified:", verified);
               console.log("Skipped:", skipped);
               console.log("Invalid:", invalid);
-              console.log("AUTO KILL COMPLETED");
+
+              if (processed !== verified) {
+                throw new Error(
+                  "Not all auto kills were verified!"
+                );
+              }
+
+              console.log("AUTO KILL COMPLETED SUCCESSFULLY");
 
             } finally {
               await deleteApp(app);
