@@ -30,7 +30,7 @@ jobs:
       - name: Install Firebase Admin
         run: npm install --no-save --no-package-lock firebase-admin
 
-      - name: Process and Verify Bosses
+      - name: Auto Kill and Verify Firestore
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
@@ -45,14 +45,14 @@ jobs:
             getFirestore
           } = require("firebase-admin/firestore");
 
-          const READY_MS = 5 * 60 * 1000;
           const HOUR_MS = 60 * 60 * 1000;
+          const READY_MS = 5 * 60 * 1000;
 
           async function main() {
             const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
 
             if (!raw) {
-              throw new Error("Firebase secret is missing!");
+              throw new Error("Missing Firebase service account!");
             }
 
             const credentials = JSON.parse(raw);
@@ -78,122 +78,160 @@ jobs:
               let skipped = 0;
               let invalid = 0;
               let verified = 0;
+              let duplicates = 0;
 
               console.log("Total bosses:", snapshot.size);
 
+              // Detect duplicate boss names.
+              const nameGroups = new Map();
+
               for (const doc of snapshot.docs) {
-                const ref = collection.doc(doc.id);
-                const boss = doc.data();
-                const name = boss.name || doc.id;
+                const name = String(
+                  doc.data().name || ""
+                ).trim().toLowerCase();
 
-                try {
-                  const result = await db.runTransaction(
-                    async transaction => {
-                      const fresh = await transaction.get(ref);
+                if (!name) continue;
 
-                      if (!fresh.exists) {
-                        return { status: "DELETED" };
-                      }
+                if (!nameGroups.has(name)) {
+                  nameGroups.set(name, []);
+                }
 
-                      const current = fresh.data();
+                nameGroups.get(name).push(doc.id);
+              }
 
-                      const lastKillAt = Number(
-                        current.lastKillAt
-                      );
+              const duplicateIds = new Set();
 
-                      const hours = Number(current.hours);
+              for (const [name, ids] of nameGroups) {
+                if (ids.length > 1) {
+                  duplicates++;
 
-                      if (
-                        !Number.isFinite(lastKillAt) ||
-                        !Number.isFinite(hours) ||
-                        lastKillAt <= 0 ||
-                        hours <= 0
-                      ) {
-                        return { status: "INVALID" };
-                      }
-
-                      const readyAt =
-                        lastKillAt + hours * HOUR_MS;
-
-                      const autoKillAt =
-                        readyAt + READY_MS;
-
-                      const now = Date.now();
-
-                      if (now < autoKillAt) {
-                        return {
-                          status: "NOT_READY",
-                          remaining: autoKillAt - now
-                        };
-                      }
-
-                      // Keep the original schedule independent
-                      // for each boss.
-                      transaction.update(ref, {
-                        lastKillAt: autoKillAt
-                      });
-
-                      return {
-                        status: "UPDATED",
-                        expected: autoKillAt
-                      };
-                    }
-                  );
-
-                  if (result.status === "INVALID") {
-                    invalid++;
-                    console.log("INVALID:", name);
-                    continue;
-                  }
-
-                  if (result.status !== "UPDATED") {
-                    skipped++;
-                    console.log(
-                      "SKIPPED:",
-                      name,
-                      result.status
-                    );
-                    continue;
-                  }
-
-                  // Verify the actual Firestore value.
-                  const confirmation = await ref.get();
-
-                  if (!confirmation.exists) {
-                    throw new Error(
-                      "Boss disappeared after update"
-                    );
-                  }
-
-                  const saved = Number(
-                    confirmation.data().lastKillAt
-                  );
-
-                  if (saved !== result.expected) {
-                    throw new Error(
-                      `Verification failed. Expected ${result.expected}, got ${saved}`
-                    );
-                  }
-
-                  processed++;
-                  verified++;
+                  ids.forEach(id => duplicateIds.add(id));
 
                   console.log(
-                    "AUTO KILL VERIFIED:",
+                    "DUPLICATE NAME DETECTED:",
                     name,
-                    "| lastKillAt:",
-                    saved
+                    "| Document IDs:",
+                    ids.join(", ")
                   );
-
-                } catch (error) {
-                  console.error(
-                    "BOSS ERROR:",
-                    name,
-                    error.message
-                  );
-
-                  throw error;
                 }
+              }
+
+              for (const doc of snapshot.docs) {
+                const ref = collection.doc(doc.id);
+                const name = doc.data().name || doc.id;
+
+                if (duplicateIds.has(doc.id)) {
+                  skipped++;
+                  console.log(
+                    "SKIPPED DUPLICATE:",
+                    name,
+                    "| ID:",
+                    doc.id
+                  );
+                  continue;
+                }
+
+                const result = await db.runTransaction(
+                  async transaction => {
+                    const fresh = await transaction.get(ref);
+
+                    if (!fresh.exists) {
+                      return { status: "DELETED" };
+                    }
+
+                    const current = fresh.data();
+
+                    const lastKillAt = Number(
+                      current.lastKillAt
+                    );
+
+                    const hours = Number(current.hours);
+
+                    if (
+                      !Number.isFinite(lastKillAt) ||
+                      !Number.isFinite(hours) ||
+                      lastKillAt <= 0 ||
+                      hours <= 0
+                    ) {
+                      return { status: "INVALID" };
+                    }
+
+                    const readyAt =
+                      lastKillAt + hours * HOUR_MS;
+
+                    const autoKillAt =
+                      readyAt + READY_MS;
+
+                    const now = Date.now();
+
+                    if (now < autoKillAt) {
+                      return {
+                        status: "NOT_READY",
+                        remaining: autoKillAt - now
+                      };
+                    }
+
+                    // Record the actual automatic kill time.
+                    // Each boss receives its own timestamp.
+                    transaction.update(ref, {
+                      lastKillAt: now
+                    });
+
+                    return {
+                      status: "UPDATED",
+                      expected: now
+                    };
+                  }
+                );
+
+                if (result.status === "INVALID") {
+                  invalid++;
+                  console.log("INVALID:", name);
+                  continue;
+                }
+
+                if (result.status !== "UPDATED") {
+                  skipped++;
+
+                  console.log(
+                    "SKIPPED:",
+                    name,
+                    result.status
+                  );
+
+                  continue;
+                }
+
+                // Verify the actual saved Firestore value.
+                const confirmation = await ref.get();
+
+                if (!confirmation.exists) {
+                  throw new Error(
+                    "Boss disappeared: " + name
+                  );
+                }
+
+                const saved = Number(
+                  confirmation.data().lastKillAt
+                );
+
+                if (saved !== result.expected) {
+                  throw new Error(
+                    "Verification failed for " + name +
+                    ". Expected: " + result.expected +
+                    ". Saved: " + saved
+                  );
+                }
+
+                processed++;
+                verified++;
+
+                console.log(
+                  "AUTO KILL VERIFIED:",
+                  name,
+                  "| lastKillAt:",
+                  saved
+                );
               }
 
               console.log("--------------------------------");
@@ -202,14 +240,23 @@ jobs:
               console.log("Verified:", verified);
               console.log("Skipped:", skipped);
               console.log("Invalid:", invalid);
+              console.log("Duplicate names:", duplicates);
 
               if (processed !== verified) {
                 throw new Error(
-                  "Not all auto kills were verified!"
+                  "Auto Kill verification mismatch!"
                 );
               }
 
-              console.log("AUTO KILL COMPLETED SUCCESSFULLY");
+              if (duplicates > 0) {
+                console.log(
+                  "WARNING: Duplicate documents need manual cleanup."
+                );
+              }
+
+              console.log(
+                "AUTO KILL COMPLETED SUCCESSFULLY"
+              );
 
             } finally {
               await deleteApp(app);
