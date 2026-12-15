@@ -193,6 +193,18 @@ return Math.floor(total/60)+"h "+total%60+"m";
 }
 
 function render(){
+  bossData.sort((a,b)=>{
+  const nextA = Number(a.lastKillAt) + Number(a.hours)*3600000;
+  const nextB = Number(b.lastKillAt) + Number(b.hours)*3600000;
+
+  const readyA = nextA <= Date.now();
+  const readyB = nextB <= Date.now();
+
+  if(readyA && !readyB) return -1;
+  if(!readyA && readyB) return 1;
+
+  return nextA - nextB;
+});
 const root=document.getElementById("bosses");
 root.innerHTML=bossData.map(b=>{
 const next=(Number(b.lastKillAt)||Date.now())+Number(b.hours)*3600000;
