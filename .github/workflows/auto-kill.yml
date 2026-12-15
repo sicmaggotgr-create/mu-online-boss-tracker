@@ -71,6 +71,7 @@ jobs:
 
               let processed = 0;
               let skipped = 0;
+              let invalid = 0;
 
               for (const doc of snapshot.docs) {
                 const boss = doc.data();
@@ -83,6 +84,7 @@ jobs:
                   !Number.isFinite(hours) ||
                   hours <= 0
                 ) {
+                  invalid++;
                   console.log("INVALID:", boss.name || doc.id);
                   continue;
                 }
@@ -90,7 +92,8 @@ jobs:
                 const readyAt =
                   lastKillAt + hours * 3600000;
 
-                const autoKillAt = readyAt + READY_MS;
+                const autoKillAt =
+                  readyAt + READY_MS;
 
                 if (Date.now() < autoKillAt) {
                   continue;
@@ -127,14 +130,14 @@ jobs:
                     const currentAutoKillAt =
                       currentReadyAt + READY_MS;
 
-                    const now = Date.now();
-
-                    if (now < currentAutoKillAt) {
+                    if (Date.now() < currentAutoKillAt) {
                       return false;
                     }
 
+                    // Preserve each boss's independent timer.
+                    // Do not use Date.now() here.
                     transaction.update(ref, {
-                      lastKillAt: now
+                      lastKillAt: currentAutoKillAt
                     });
 
                     return true;
@@ -160,6 +163,7 @@ jobs:
               console.log("Total bosses:", snapshot.size);
               console.log("Auto Kills:", processed);
               console.log("Skipped:", skipped);
+              console.log("Invalid:", invalid);
               console.log("AUTO KILL COMPLETED");
 
             } finally {
