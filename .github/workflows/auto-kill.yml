@@ -1,5 +1,5 @@
 
-name: Auto Kill - Read Only Test
+name: MU Online Auto Kill
 
 on:
   schedule:
@@ -9,8 +9,12 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: mu-online-auto-kill
+  cancel-in-progress: false
+
 jobs:
-  test:
+  auto-kill:
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -26,7 +30,7 @@ jobs:
       - name: Install Firebase Admin
         run: npm install --no-save --no-package-lock firebase-admin
 
-      - name: Read bosses from Firebase
+      - name: Process Ready Bosses
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
@@ -37,42 +41,40 @@ jobs:
           const { getFirestore } =
             require("firebase-admin/firestore");
 
+          const READY_MS = 5 * 60 * 1000;
+
           async function main() {
             const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
 
             if (!raw) {
-              throw new Error("FIREBASE_SERVICE_ACCOUNT secret is missing!");
+              throw new Error("Firebase secret is missing!");
             }
 
-            const serviceAccount = JSON.parse(raw);
+            const credentials = JSON.parse(raw);
 
             if (
-              serviceAccount.project_id !==
+              credentials.project_id !==
               "mu-online-boss-kill-counter"
             ) {
               throw new Error("Wrong Firebase project!");
             }
 
             const app = initializeApp({
-              credential: cert(serviceAccount)
+              credential: cert(credentials)
             });
 
             try {
               const db = getFirestore(app);
               const snapshot = await db.collection("bosses").get();
 
-              const now = Date.now();
-              const READY_MS = 5 * 60 * 1000;
-
               console.log("Total bosses:", snapshot.size);
-              console.log("--------------------------------");
 
-              let readyCount = 0;
-              let autoKillCandidates = 0;
-              let invalidCount = 0;
+              let processed = 0;
+              let skipped = 0;
 
-              snapshot.forEach(doc => {
+              for (const doc of snapshot.docs) {
                 const boss = doc.data();
+
                 const lastKillAt = Number(boss.lastKillAt);
                 const hours = Number(boss.hours);
 
@@ -81,52 +83,84 @@ jobs:
                   !Number.isFinite(hours) ||
                   hours <= 0
                 ) {
-                  invalidCount++;
-                  console.log("INVALID DATA:", boss.name || doc.id);
-                  return;
+                  console.log("INVALID:", boss.name || doc.id);
+                  continue;
                 }
 
                 const readyAt =
                   lastKillAt + hours * 3600000;
 
-                const autoKillAt =
-                  readyAt + READY_MS;
+                const autoKillAt = readyAt + READY_MS;
 
-                if (now >= readyAt) {
-                  readyCount++;
+                if (Date.now() < autoKillAt) {
+                  continue;
+                }
 
+                const ref = db.collection("bosses").doc(doc.id);
+
+                const wasKilled = await db.runTransaction(
+                  async transaction => {
+                    const fresh = await transaction.get(ref);
+
+                    if (!fresh.exists) return false;
+
+                    const current = fresh.data();
+
+                    const currentLastKill =
+                      Number(current.lastKillAt);
+
+                    const currentHours =
+                      Number(current.hours);
+
+                    if (
+                      !Number.isFinite(currentLastKill) ||
+                      !Number.isFinite(currentHours) ||
+                      currentHours <= 0
+                    ) {
+                      return false;
+                    }
+
+                    const currentReadyAt =
+                      currentLastKill +
+                      currentHours * 3600000;
+
+                    const currentAutoKillAt =
+                      currentReadyAt + READY_MS;
+
+                    const now = Date.now();
+
+                    if (now < currentAutoKillAt) {
+                      return false;
+                    }
+
+                    transaction.update(ref, {
+                      lastKillAt: now
+                    });
+
+                    return true;
+                  }
+                );
+
+                if (wasKilled) {
+                  processed++;
                   console.log(
-                    "READY:",
-                    boss.name,
-                    "| Minutes:",
-                    Math.floor((now - readyAt) / 60000)
+                    "AUTO KILL SUCCESS:",
+                    boss.name || doc.id
                   );
                 } else {
+                  skipped++;
                   console.log(
-                    "COUNTDOWN:",
-                    boss.name,
-                    "| Remaining minutes:",
-                    Math.ceil((readyAt - now) / 60000)
+                    "SKIPPED - Timer changed:",
+                    boss.name || doc.id
                   );
                 }
-
-                if (now >= autoKillAt) {
-                  autoKillCandidates++;
-
-                  console.log(
-                    "AUTO KILL CANDIDATE (READ ONLY):",
-                    boss.name
-                  );
-                }
-              });
+              }
 
               console.log("--------------------------------");
               console.log("Total bosses:", snapshot.size);
-              console.log("READY bosses:", readyCount);
-              console.log("Auto Kill candidates:", autoKillCandidates);
-              console.log("Invalid records:", invalidCount);
-              console.log("READ ONLY TEST COMPLETED");
-              console.log("NO FIRESTORE DATA WAS CHANGED.");
+              console.log("Auto Kills:", processed);
+              console.log("Skipped:", skipped);
+              console.log("AUTO KILL COMPLETED");
 
             } finally {
               await deleteApp(app);
@@ -134,7 +168,7 @@ jobs:
           }
 
           main().catch(error => {
-            console.error(error);
+            console.error("AUTO KILL ERROR:", error);
             process.exit(1);
           });
           NODE
