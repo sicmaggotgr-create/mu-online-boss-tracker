@@ -1,0 +1,60 @@
+
+name: Firebase Read Only Test
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Firebase Admin
+        run: npm install firebase-admin
+
+      - name: Read bosses from Firestore
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          cat > test.js <<'EOF'
+          const admin = require("firebase-admin");
+
+          const credentials = JSON.parse(
+            process.env.FIREBASE_SERVICE_ACCOUNT
+          );
+
+          admin.initializeApp({
+            credential: admin.credential.cert(credentials)
+          });
+
+          async function main() {
+            const db = admin.firestore();
+            const snapshot = await db.collection("bosses").get();
+
+            console.log("Total bosses:", snapshot.size);
+
+            snapshot.forEach(doc => {
+              const boss = doc.data();
+              console.log(
+                boss.name,
+                "| Hours:", boss.hours,
+                "| Last Kill:", boss.lastKillAt
+              );
+            });
+          }
+
+          main().then(() => process.exit(0)).catch(err => {
+            console.error(err);
+            process.exit(1);
+          });
+          EOF
+
+          node test.js
