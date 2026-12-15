@@ -31,98 +31,106 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           node <<'NODE'
-          const admin = require("firebase-admin");
+          const { initializeApp, cert, deleteApp } =
+            require("firebase-admin/app");
+
+          const { getFirestore } =
+            require("firebase-admin/firestore");
 
           async function main() {
-            const serviceAccount = JSON.parse(
-              process.env.FIREBASE_SERVICE_ACCOUNT
-            );
+            const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
 
-            if (serviceAccount.project_id !== "mu-online-boss-kill-counter") {
+            if (!raw) {
+              throw new Error("FIREBASE_SERVICE_ACCOUNT secret is missing!");
+            }
+
+            const serviceAccount = JSON.parse(raw);
+
+            if (
+              serviceAccount.project_id !==
+              "mu-online-boss-kill-counter"
+            ) {
               throw new Error("Wrong Firebase project!");
             }
 
-            admin.initializeApp({
-              credential: admin.credential.cert(serviceAccount)
+            const app = initializeApp({
+              credential: cert(serviceAccount)
             });
 
-            const db = admin.firestore();
-            const snapshot = await db.collection("bosses").get();
+            try {
+              const db = getFirestore(app);
+              const snapshot = await db.collection("bosses").get();
 
-            const now = Date.now();
-            const READY_MS = 5 * 60 * 1000;
+              const now = Date.now();
+              const READY_MS = 5 * 60 * 1000;
 
-            console.log("Total bosses:", snapshot.size);
-            console.log("--------------------------------");
+              console.log("Total bosses:", snapshot.size);
+              console.log("--------------------------------");
 
-            let readyCount = 0;
-            let autoKillCandidates = 0;
+              let readyCount = 0;
+              let autoKillCandidates = 0;
+              let invalidCount = 0;
 
-            snapshot.forEach(doc => {
-              const boss = doc.data();
-              const lastKillAt = Number(boss.lastKillAt);
-              const hours = Number(boss.hours);
+              snapshot.forEach(doc => {
+                const boss = doc.data();
+                const lastKillAt = Number(boss.lastKillAt);
+                const hours = Number(boss.hours);
 
-              if (
-                !Number.isFinite(lastKillAt) ||
-                !Number.isFinite(hours) ||
-                hours <= 0
-              ) {
-                console.log("INVALID DATA:", boss.name);
-                return;
-              }
+                if (
+                  !Number.isFinite(lastKillAt) ||
+                  !Number.isFinite(hours) ||
+                  hours <= 0
+                ) {
+                  invalidCount++;
+                  console.log("INVALID DATA:", boss.name || doc.id);
+                  return;
+                }
 
-              const respawnAt = lastKillAt + hours * 3600000;
-              const readyAt = respawnAt;
-              const autoKillAt = readyAt + READY_MS;
+                const readyAt =
+                  lastKillAt + hours * 3600000;
 
-              if (now >= readyAt) {
-                readyCount++;
+                const autoKillAt =
+                  readyAt + READY_MS;
 
-                const readyMinutes = Math.floor(
-                  (now - readyAt) / 60000
-                );
+                if (now >= readyAt) {
+                  readyCount++;
 
-                console.log(
-                  "READY:",
-                  boss.name,
-                  "| READY for:",
-                  readyMinutes,
-                  "minutes"
-                );
-              } else {
-                const remaining = Math.ceil(
-                  (readyAt - now) / 60000
-                );
+                  console.log(
+                    "READY:",
+                    boss.name,
+                    "| Minutes:",
+                    Math.floor((now - readyAt) / 60000)
+                  );
+                } else {
+                  console.log(
+                    "COUNTDOWN:",
+                    boss.name,
+                    "| Remaining minutes:",
+                    Math.ceil((readyAt - now) / 60000)
+                  );
+                }
 
-                console.log(
-                  "COUNTDOWN:",
-                  boss.name,
-                  "| Remaining:",
-                  remaining,
-                  "minutes"
-                );
-              }
+                if (now >= autoKillAt) {
+                  autoKillCandidates++;
 
-              if (now >= autoKillAt) {
-                autoKillCandidates++;
-                console.log(
-                  "AUTO KILL CANDIDATE (READ ONLY):",
-                  boss.name
-                );
-              }
-            });
+                  console.log(
+                    "AUTO KILL CANDIDATE (READ ONLY):",
+                    boss.name
+                  );
+                }
+              });
 
-            console.log("--------------------------------");
-            console.log("READY bosses:", readyCount);
-            console.log(
-              "Auto Kill candidates:",
-              autoKillCandidates
-            );
-            console.log("READ ONLY TEST COMPLETED");
-            console.log("NO FIRESTORE DATA WAS CHANGED.");
+              console.log("--------------------------------");
+              console.log("Total bosses:", snapshot.size);
+              console.log("READY bosses:", readyCount);
+              console.log("Auto Kill candidates:", autoKillCandidates);
+              console.log("Invalid records:", invalidCount);
+              console.log("READ ONLY TEST COMPLETED");
+              console.log("NO FIRESTORE DATA WAS CHANGED.");
 
-            await admin.app().delete();
+            } finally {
+              await deleteApp(app);
+            }
           }
 
           main().catch(error => {
