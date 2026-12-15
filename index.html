@@ -51,7 +51,6 @@ footer{text-align:center;color:#697487;font-size:11px;padding:30px}
 </header>
 
 <main>
-
 <div class="top">
 <h3>SERVER BOSS TIMERS</h3>
 <span class="status" id="status">CONNECTING...</span>
@@ -63,7 +62,6 @@ footer{text-align:center;color:#697487;font-size:11px;padding:30px}
 
 <div class="modal-overlay" id="addBossForm" hidden>
 <div class="modal">
-
 <h2>ADD NEW BOSS</h2>
 
 <label>BOSS NAME</label>
@@ -76,7 +74,6 @@ footer{text-align:center;color:#697487;font-size:11px;padding:30px}
 <label>Hours</label>
 <input id="newBossHours" type="number" min="0" max="720" value="16">
 </div>
-
 <div>
 <label>Minutes</label>
 <input id="newBossMinutes" type="number" min="0" max="59" value="0">
@@ -87,12 +84,10 @@ footer{text-align:center;color:#697487;font-size:11px;padding:30px}
 <button id="cancelAddBoss" class="modal-cancel">CANCEL</button>
 <button id="confirmAddBoss" class="modal-add">ADD BOSS</button>
 </div>
-
 </div>
 </div>
 
 <div id="bosses"></div>
-
 </main>
 
 <footer>MU ONLINE BOSS TRACKER · GMT+3 · 24H</footer>
@@ -102,7 +97,6 @@ footer{text-align:center;color:#697487;font-size:11px;padding:30px}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
 <script>
-
 const firebaseConfig = {
 apiKey:"AIzaSyC5jtgKfKv2Q3BdxfHhF58i3P7WjXaQ348",
 authDomain:"mu-online-boss-kill-counter.firebaseapp.com",
@@ -130,7 +124,6 @@ let bossData=[];
 const GMT3="Etc/GMT-3";
 
 function nowGMT3Parts(){
-
 const parts=new Intl.DateTimeFormat("en-GB",{
 timeZone:GMT3,
 hour:"2-digit",
@@ -146,16 +139,15 @@ hour:get("hour"),
 minute:get("minute"),
 second:get("second")
 };
-
 }
 
 function parseGMT3Time(value){
-
 if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(value))return null;
 
 const [hour,minute]=value.split(":").map(Number);
 
 const now=Date.now();
+const current=nowGMT3Parts();
 
 const todayGMT3=new Date(now+3*3600000);
 
@@ -163,8 +155,7 @@ const year=todayGMT3.getUTCFullYear();
 const month=todayGMT3.getUTCMonth();
 const day=todayGMT3.getUTCDate();
 
-const targetAsUTC=
-Date.UTC(year,month,day,hour,minute)-3*3600000;
+const targetAsUTC=Date.UTC(year,month,day,hour,minute)-3*3600000;
 
 let result=targetAsUTC;
 
@@ -173,7 +164,6 @@ result-=86400000;
 }
 
 return result;
-
 }
 
 function showMessage(msg){
@@ -181,7 +171,6 @@ document.getElementById("message").textContent=msg;
 }
 
 function escapeHtml(s){
-
 return String(s).replace(/[&<>"']/g,c=>({
 "&":"&amp;",
 "<":"&lt;",
@@ -189,11 +178,9 @@ return String(s).replace(/[&<>"']/g,c=>({
 '"':"&quot;",
 "'":"&#39;"
 })[c]);
-
 }
 
 async function seedBosses(){
-
 const snap=await db.collection("bosses").get();
 
 if(!snap.empty)return;
@@ -202,21 +189,17 @@ const batch=db.batch();
 const now=Date.now();
 
 defaults.forEach(b=>{
-
 batch.set(db.collection("bosses").doc(b.id),{
 name:b.name,
 hours:b.hours,
 lastKillAt:now
 });
-
 });
 
 await batch.commit();
-
 }
 
 function formatTime(ms){
-
 if(ms<=0)return "00:00:00";
 
 const sec=Math.floor(ms/1000);
@@ -225,14 +208,42 @@ const m=Math.floor((sec%3600)/60);
 const s=sec%60;
 
 return [h,m,s].map(x=>String(x).padStart(2,"0")).join(":");
-
 }
 
 function durationLabel(hours){
-
 const total=Math.round(Number(hours)*60);
 
 return Math.floor(total/60)+"h "+total%60+"m";
+}
+
+/*
+  SAFE KILL UPDATE
+
+  Uses a Firestore transaction so manual kills
+  and automatic kills cannot silently overwrite
+  each other's timer changes.
+
+  The auto-kill workflow also uses a transaction
+  and rechecks the latest lastKillAt before resetting.
+*/
+
+async function recordKill(id,timestamp=Date.now()){
+
+const ref=db.collection("bosses").doc(id);
+
+await db.runTransaction(async transaction=>{
+
+const snapshot=await transaction.get(ref);
+
+if(!snapshot.exists){
+throw new Error("Boss not found!");
+}
+
+transaction.update(ref,{
+lastKillAt:timestamp
+});
+
+});
 
 }
 
@@ -258,7 +269,6 @@ const root=document.getElementById("bosses");
 root.innerHTML=bossData.map(b=>{
 
 const next=(Number(b.lastKillAt)||Date.now())+Number(b.hours)*3600000;
-
 const total=Math.round(Number(b.hours)*60);
 
 return `
@@ -270,7 +280,9 @@ return `
 
 <div class="timer" data-next="${next}">--:--:--</div>
 
-<div class="small">Respawn duration: ${durationLabel(b.hours)}</div>
+<div class="small">
+Respawn duration: ${durationLabel(b.hours)}
+</div>
 
 <button class="kill" data-kill="${escapeHtml(b.id)}">
 KILL – START TIMER
@@ -296,16 +308,24 @@ SET MANUAL TIME
 
 <div>
 <label>Hours</label>
-<input type="number" min="0" max="720"
+<input
+type="number"
+min="0"
+max="720"
 id="hours-${escapeHtml(b.id)}"
-value="${Math.floor(total/60)}">
+value="${Math.floor(total/60)}"
+>
 </div>
 
 <div>
 <label>Minutes</label>
-<input type="number" min="0" max="59"
+<input
+type="number"
+min="0"
+max="59"
 id="minutes-${escapeHtml(b.id)}"
-value="${total%60}">
+value="${total%60}"
+>
 </div>
 
 </div>
@@ -323,43 +343,29 @@ DELETE BOSS
 }).join("");
 
 tick();
-
 }
-
-// ADD BOSS MODAL
 
 const addForm=document.getElementById("addBossForm");
 
 document.getElementById("addBossBtn").addEventListener("click",()=>{
-
 addForm.hidden=false;
-
 document.getElementById("newBossName").focus();
-
 });
 
 document.getElementById("cancelAddBoss").addEventListener("click",()=>{
-
 addForm.hidden=true;
-
 });
 
 addForm.addEventListener("click",e=>{
-
 if(e.target===addForm)addForm.hidden=true;
-
 });
-
-// ADD NEW BOSS
 
 document.getElementById("confirmAddBoss").addEventListener("click",async()=>{
 
 const btn=document.getElementById("confirmAddBoss");
 
 const name=document.getElementById("newBossName").value.trim();
-
 const hours=Number(document.getElementById("newBossHours").value);
-
 const minutes=Number(document.getElementById("newBossMinutes").value);
 
 if(!name){
@@ -387,11 +393,9 @@ btn.disabled=true;
 try{
 
 await db.collection("bosses").add({
-
 name:name,
 hours:(hours*60+minutes)/60,
 lastKillAt:Date.now()
-
 });
 
 document.getElementById("newBossName").value="";
@@ -414,8 +418,6 @@ btn.disabled=false;
 
 });
 
-// TIMER
-
 function tick(){
 
 document.querySelectorAll("[data-next]").forEach(el=>{
@@ -430,32 +432,6 @@ el.style.color=remaining<=0?"#e2b45e":"#6bdd9c";
 
 }
 
-// SAFE KILL UPDATE
-// Transactions prevent an old Auto Kill check from
-// overwriting a newer manual or normal kill.
-
-async function setKillTimeSafely(id,timestamp){
-
-const ref=db.collection("bosses").doc(id);
-
-await db.runTransaction(async transaction=>{
-
-const snap=await transaction.get(ref);
-
-if(!snap.exists){
-throw new Error("Boss does not exist!");
-}
-
-transaction.update(ref,{
-lastKillAt:timestamp
-});
-
-});
-
-}
-
-// BUTTON ACTIONS
-
 document.addEventListener("click",async e=>{
 
 const kill=e.target.closest("[data-kill]");
@@ -465,7 +441,7 @@ const del=e.target.closest("[data-delete]");
 
 try{
 
-// DELETE BOSS
+/* DELETE BOSS */
 
 if(del){
 
@@ -485,23 +461,23 @@ return;
 
 }
 
-// NORMAL KILL
+/* NORMAL KILL - SAFE TRANSACTION */
 
 if(kill){
 
 kill.disabled=true;
 
-const id=kill.dataset.kill;
+await recordKill(kill.dataset.kill,Date.now());
 
-await setKillTimeSafely(id,Date.now());
-
-showMessage("Kill registered successfully!");
+showMessage("Kill recorded successfully!");
 
 }
 
-// MANUAL KILL
+/* MANUAL KILL - SAFE TRANSACTION */
 
 if(manual){
+
+manual.disabled=true;
 
 const id=manual.dataset.manual;
 
@@ -519,20 +495,21 @@ alert("Invalid time. Use 24-hour format.");
 return;
 }
 
-await setKillTimeSafely(id,timestamp);
+await recordKill(id,timestamp);
 
 showMessage("Manual kill time saved successfully!");
 
 }
 
-// SAVE RESPAWN TIME
+/* SAVE RESPAWN TIME */
 
 if(save){
+
+save.disabled=true;
 
 const id=save.dataset.save;
 
 const hours=Number(document.getElementById("hours-"+id).value);
-
 const minutes=Number(document.getElementById("minutes-"+id).value);
 
 if(!Number.isInteger(hours)||hours<0||hours>720){
@@ -556,7 +533,7 @@ await db.collection("bosses").doc(id).update({
 hours:total/60
 });
 
-showMessage("Respawn time updated successfully!");
+showMessage("Respawn time saved successfully!");
 
 }
 
@@ -567,14 +544,13 @@ alert("Could not save: "+err.message);
 }finally{
 
 if(kill)kill.disabled=false;
-
+if(manual)manual.disabled=false;
+if(save)save.disabled=false;
 if(del)del.disabled=false;
 
 }
 
 });
-
-// FIREBASE CONNECTION
 
 auth.signInAnonymously().then(async()=>{
 
@@ -610,6 +586,5 @@ showMessage("Login error: "+err.message);
 setInterval(tick,1000);
 
 </script>
-
 </body>
 </html>
