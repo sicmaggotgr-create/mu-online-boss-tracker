@@ -30,7 +30,7 @@ jobs:
       - name: Install Firebase Admin
         run: npm install --no-save --no-package-lock firebase-admin
 
-      - name: Auto Kill and Verify Firestore
+      - name: Process and Verify Bosses
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
@@ -52,7 +52,7 @@ jobs:
             const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
 
             if (!raw) {
-              throw new Error("Missing Firebase service account!");
+              throw new Error("Firebase secret is missing!");
             }
 
             const credentials = JSON.parse(raw);
@@ -78,12 +78,15 @@ jobs:
               let skipped = 0;
               let invalid = 0;
               let verified = 0;
-              let duplicates = 0;
+              let duplicateCount = 0;
 
-              console.log("Total bosses:", snapshot.size);
+              console.log("PROJECT:", credentials.project_id);
+              console.log("COLLECTION:", "bosses");
+              console.log("TOTAL BOSSES:", snapshot.size);
 
-              // Detect duplicate boss names.
-              const nameGroups = new Map();
+              // Detect duplicate names.
+              const names = new Map();
+              const duplicateIds = new Set();
 
               for (const doc of snapshot.docs) {
                 const name = String(
@@ -92,25 +95,23 @@ jobs:
 
                 if (!name) continue;
 
-                if (!nameGroups.has(name)) {
-                  nameGroups.set(name, []);
+                if (!names.has(name)) {
+                  names.set(name, []);
                 }
 
-                nameGroups.get(name).push(doc.id);
+                names.get(name).push(doc.id);
               }
 
-              const duplicateIds = new Set();
-
-              for (const [name, ids] of nameGroups) {
+              for (const [name, ids] of names) {
                 if (ids.length > 1) {
-                  duplicates++;
+                  duplicateCount++;
 
                   ids.forEach(id => duplicateIds.add(id));
 
                   console.log(
-                    "DUPLICATE NAME DETECTED:",
+                    "DUPLICATE:",
                     name,
-                    "| Document IDs:",
+                    "| IDs:",
                     ids.join(", ")
                   );
                 }
@@ -120,14 +121,18 @@ jobs:
                 const ref = collection.doc(doc.id);
                 const name = doc.data().name || doc.id;
 
+                console.log("--------------------------------");
+                console.log("CHECKING BOSS:", name);
+                console.log("DOCUMENT ID:", doc.id);
+                console.log("FIRESTORE PATH:", ref.path);
+
                 if (duplicateIds.has(doc.id)) {
                   skipped++;
+
                   console.log(
-                    "SKIPPED DUPLICATE:",
-                    name,
-                    "| ID:",
-                    doc.id
+                    "SKIPPED: Duplicate name"
                   );
+
                   continue;
                 }
 
@@ -172,7 +177,6 @@ jobs:
                     }
 
                     // Record the actual automatic kill time.
-                    // Each boss receives its own timestamp.
                     transaction.update(ref, {
                       lastKillAt: now
                     });
@@ -199,15 +203,22 @@ jobs:
                     result.status
                   );
 
+                  if (result.remaining !== undefined) {
+                    console.log(
+                      "REMAINING MS:",
+                      result.remaining
+                    );
+                  }
+
                   continue;
                 }
 
-                // Verify the actual saved Firestore value.
+                // Read back the exact document.
                 const confirmation = await ref.get();
 
                 if (!confirmation.exists) {
                   throw new Error(
-                    "Boss disappeared: " + name
+                    "Document disappeared: " + ref.path
                   );
                 }
 
@@ -215,11 +226,14 @@ jobs:
                   confirmation.data().lastKillAt
                 );
 
+                console.log("EXPECTED:", result.expected);
+                console.log("SAVED:", saved);
+                console.log("DOCUMENT ID:", doc.id);
+                console.log("FIRESTORE PATH:", ref.path);
+
                 if (saved !== result.expected) {
                   throw new Error(
-                    "Verification failed for " + name +
-                    ". Expected: " + result.expected +
-                    ". Saved: " + saved
+                    "Verification failed for " + ref.path
                   );
                 }
 
@@ -234,23 +248,18 @@ jobs:
                 );
               }
 
-              console.log("--------------------------------");
-              console.log("Total bosses:", snapshot.size);
-              console.log("Auto Kills:", processed);
-              console.log("Verified:", verified);
-              console.log("Skipped:", skipped);
-              console.log("Invalid:", invalid);
-              console.log("Duplicate names:", duplicates);
+              console.log("================================");
+              console.log("TOTAL BOSSES:", snapshot.size);
+              console.log("AUTO KILLS:", processed);
+              console.log("VERIFIED:", verified);
+              console.log("SKIPPED:", skipped);
+              console.log("INVALID:", invalid);
+              console.log("DUPLICATE NAMES:", duplicateCount);
+              console.log("================================");
 
               if (processed !== verified) {
                 throw new Error(
-                  "Auto Kill verification mismatch!"
-                );
-              }
-
-              if (duplicates > 0) {
-                console.log(
-                  "WARNING: Duplicate documents need manual cleanup."
+                  "Verification mismatch!"
                 );
               }
 
