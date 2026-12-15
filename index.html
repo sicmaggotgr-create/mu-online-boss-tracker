@@ -144,7 +144,6 @@ const month=todayGMT3.getUTCMonth();
 const day=todayGMT3.getUTCDate();
 
 const targetAsUTC=Date.UTC(year,month,day,hour,minute)-3*3600000;
-const currentAsUTC=Date.UTC(year,month,day,current.hour,current.minute,current.second)-3*3600000;
 
 let result=targetAsUTC;
 
@@ -168,22 +167,29 @@ return String(s).replace(/[&<>"']/g,c=>({
 async function seedBosses(){
 const snap=await db.collection("bosses").get();
 if(!snap.empty)return;
+
 const batch=db.batch();
 const now=Date.now();
+
 defaults.forEach(b=>{
 batch.set(db.collection("bosses").doc(b.id),{
-name:b.name,hours:b.hours,lastKillAt:now
+name:b.name,
+hours:b.hours,
+lastKillAt:now
 });
 });
+
 await batch.commit();
 }
 
 function formatTime(ms){
 if(ms<=0)return "00:00:00";
+
 const sec=Math.floor(ms/1000);
 const h=Math.floor(sec/3600);
 const m=Math.floor((sec%3600)/60);
 const s=sec%60;
+
 return [h,m,s].map(x=>String(x).padStart(2,"0")).join(":");
 }
 
@@ -193,19 +199,21 @@ return Math.floor(total/60)+"h "+total%60+"m";
 }
 
 function render(){
-  bossData.sort((a,b)=>{
-  const nextA = Number(a.lastKillAt) + Number(a.hours)*3600000;
-  const nextB = Number(b.lastKillAt) + Number(b.hours)*3600000;
+bossData.sort((a,b)=>{
+const nextA=Number(a.lastKillAt)+Number(a.hours)*3600000;
+const nextB=Number(b.lastKillAt)+Number(b.hours)*3600000;
 
-  const readyA = nextA <= Date.now();
-  const readyB = nextB <= Date.now();
+const readyA=nextA<=Date.now();
+const readyB=nextB<=Date.now();
 
-  if(readyA && !readyB) return -1;
-  if(!readyA && readyB) return 1;
+if(readyA&&!readyB)return -1;
+if(!readyA&&readyB)return 1;
 
-  return nextA - nextB;
+return nextA-nextB;
 });
+
 const root=document.getElementById("bosses");
+
 root.innerHTML=bossData.map(b=>{
 const next=(Number(b.lastKillAt)||Date.now())+Number(b.hours)*3600000;
 const total=Math.round(Number(b.hours)*60);
@@ -221,11 +229,11 @@ return `
 
 <label>Manual kill time (GMT+3 · 24H)</label>
 <input
-  type="text"
-  id="manual-${escapeHtml(b.id)}"
-  placeholder="18:30"
-  maxlength="5"
-  pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
+type="text"
+id="manual-${escapeHtml(b.id)}"
+placeholder="18:30"
+maxlength="5"
+pattern="([01][0-9]|2[0-3]):[0-5][0-9]"
 >
 <button class="manual" data-manual="${escapeHtml(b.id)}">SET MANUAL TIME</button>
 
@@ -245,6 +253,7 @@ return `
 <button class="delete" data-delete="${escapeHtml(b.id)}">DELETE BOSS</button>
 </section>`;
 }).join("");
+
 tick();
 }
 
@@ -270,28 +279,38 @@ const hours=Number(document.getElementById("newBossHours").value);
 const minutes=Number(document.getElementById("newBossMinutes").value);
 
 if(!name){alert("Enter boss name!");return;}
+
 if(!Number.isInteger(hours)||hours<0||hours>720){
-alert("Enter valid hours.");return;
+alert("Enter valid hours.");
+return;
 }
+
 if(!Number.isInteger(minutes)||minutes<0||minutes>59){
-alert("Enter valid minutes.");return;
+alert("Enter valid minutes.");
+return;
 }
+
 if(hours*60+minutes<=0||hours*60+minutes>720*60){
-alert("Respawn time must be between 1 minute and 720 hours.");return;
+alert("Respawn time must be between 1 minute and 720 hours.");
+return;
 }
 
 btn.disabled=true;
+
 try{
 await db.collection("bosses").add({
 name:name,
 hours:(hours*60+minutes)/60,
 lastKillAt:Date.now()
 });
+
 document.getElementById("newBossName").value="";
 document.getElementById("newBossHours").value=16;
 document.getElementById("newBossMinutes").value=0;
 addForm.hidden=true;
+
 showMessage("Boss added successfully!");
+
 }catch(err){
 alert("Error adding boss: "+err.message);
 }finally{
@@ -302,9 +321,43 @@ btn.disabled=false;
 function tick(){
 document.querySelectorAll("[data-next]").forEach(el=>{
 const remaining=Number(el.dataset.next)-Date.now();
+
 el.textContent=remaining<=0?"BOSS READY":formatTime(remaining);
 el.style.color=remaining<=0?"#e2b45e":"#6bdd9c";
 });
+
+// Refresh the ordering when a boss becomes ready.
+const shouldRender=bossData.some(b=>{
+const next=Number(b.lastKillAt)+Number(b.hours)*3600000;
+return Date.now()>=next && !document.querySelector(
+`[data-next="${next}"]`
+);
+});
+
+if(shouldRender)render();
+}
+
+/*
+  Safe kill update.
+  The transaction ensures that the website and
+  GitHub Auto Kill do not overwrite each other's
+  newer timer values without detecting a conflict.
+*/
+async function updateBossKillTime(id,timestamp){
+const ref=db.collection("bosses").doc(id);
+
+await db.runTransaction(async transaction=>{
+const snapshot=await transaction.get(ref);
+
+if(!snapshot.exists){
+throw new Error("Boss not found!");
+}
+
+transaction.update(ref,{
+lastKillAt:timestamp
+});
+});
+
 }
 
 document.addEventListener("click",async e=>{
@@ -314,34 +367,48 @@ const save=e.target.closest("[data-save]");
 const del=e.target.closest("[data-delete]");
 
 try{
+
 if(del){
 const id=del.dataset.delete;
 const boss=bossData.find(b=>b.id===id);
+
 if(!boss)return;
+
 if(!confirm("Are you sure you want to delete "+boss.name+"?"))return;
+
 del.disabled=true;
+
 await db.collection("bosses").doc(id).delete();
+
 return;
 }
 
 if(kill){
 kill.disabled=true;
-await db.collection("bosses").doc(kill.dataset.kill).update({
-lastKillAt:Date.now()
-});
+
+await updateBossKillTime(
+kill.dataset.kill,
+Date.now()
+);
 }
 
 if(manual){
 const id=manual.dataset.manual;
 const value=document.getElementById("manual-"+id).value;
-if(!value){alert("Choose a time first.");return;}
+
+if(!value){
+alert("Choose a time first.");
+return;
+}
 
 const timestamp=parseGMT3Time(value);
-if(timestamp===null){alert("Invalid time. Use 24-hour format.");return;}
 
-await db.collection("bosses").doc(id).update({
-lastKillAt:timestamp
-});
+if(timestamp===null){
+alert("Invalid time. Use 24-hour format.");
+return;
+}
+
+await updateBossKillTime(id,timestamp);
 }
 
 if(save){
@@ -350,15 +417,20 @@ const hours=Number(document.getElementById("hours-"+id).value);
 const minutes=Number(document.getElementById("minutes-"+id).value);
 
 if(!Number.isInteger(hours)||hours<0||hours>720){
-alert("Enter valid hours.");return;
+alert("Enter valid hours.");
+return;
 }
+
 if(!Number.isInteger(minutes)||minutes<0||minutes>59){
-alert("Enter valid minutes.");return;
+alert("Enter valid minutes.");
+return;
 }
 
 const total=hours*60+minutes;
+
 if(total<=0||total>720*60){
-alert("Respawn time must be between 1 minute and 720 hours.");return;
+alert("Respawn time must be between 1 minute and 720 hours.");
+return;
 }
 
 await db.collection("bosses").doc(id).update({
@@ -376,13 +448,16 @@ if(del)del.disabled=false;
 
 auth.signInAnonymously().then(async()=>{
 await seedBosses();
+
 document.getElementById("status").textContent="● LIVE";
 showMessage("");
 
 db.collection("bosses").onSnapshot(snapshot=>{
 bossData=snapshot.docs.map(d=>({id:d.id,...d.data()}));
 render();
-},err=>showMessage("Database error: "+err.message));
+},err=>{
+showMessage("Database error: "+err.message);
+});
 
 }).catch(err=>{
 document.getElementById("status").textContent="OFFLINE";
